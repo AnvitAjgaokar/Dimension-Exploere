@@ -1,14 +1,12 @@
 # dimension_explorer/render/vispy_viewport.py
 import numpy as np
 import time
-import json
-from typing import Optional, List, Tuple
+from typing import Optional, List
 
 from vispy import scene, app
 from vispy.scene import visuals
 from vispy.util.event import Event
 
-from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import QObject
 
 from engine.hypercube import generate_hypercube
@@ -26,14 +24,14 @@ from io_utils.screenshot import save_canvas_screenshot
 class VispyViewport(QObject):
     def __init__(self):
         super().__init__()
-        # create a vispy scenecanvas and embed in Qt
+        # canvas + view
         self.canvas = scene.SceneCanvas(keys="interactive", parent=None, bgcolor="white", size=(800, 600))
         self.view = self.canvas.central_widget.add_view()
         self.view.camera = scene.cameras.TurntableCamera(up="y", fov=60.0, name="Camera")
         self.native_widget = self.canvas.native
 
         # visuals
-        self._lines = visuals.Line(connect="segments", method="gl", antialias=True, width=2)
+        self._lines = visuals.Line(method="gl", antialias=True, width=2, color=(0, 0, 0, 1))
         self._markers = visuals.Markers()
         self.view.add(self._lines)
         self.view.add(self._markers)
@@ -42,14 +40,13 @@ class VispyViewport(QObject):
         self.dimension = 3
         self.vertices = np.zeros((0, 3))
         self.edges = np.zeros((0, 2), dtype=int)
-        self._nd_vertices = np.zeros((0, 3))  # pre-projected
+        self._nd_vertices = np.zeros((0, 3))
         self.projection = "Perspective"
         self.camera_distance = 4.0
         self.fps = 0.0
         self._last_time = time.time()
         self.auto_rotate = True
         self._angle = 0.0
-        self._rotation_planes = []  # list of (i,j,theta)
         self.active_planes: List[str] = []
         self.wslice = 0.0
         self.show_vertices_flag = True
@@ -59,10 +56,10 @@ class VispyViewport(QObject):
         self._build_frames = []
         self._build_index = 0
 
-        # set default meshes
+        # set default
         self.update_geometry(3)
 
-        # start timer for updates (vispy app timer)
+        # start timer
         self._timer = app.Timer(interval=1 / 60.0, connect=self.on_timer, start=True)
 
     # ---------- External API ----------
@@ -80,7 +77,6 @@ class VispyViewport(QObject):
 
     def set_wslice(self, t: float) -> None:
         self.wslice = float(np.clip(t, -2.0, 2.0))
-        # filter and update display
         self.update_geometry(self.dimension)
 
     def show_vertices(self, show: bool) -> None:
@@ -126,40 +122,33 @@ class VispyViewport(QObject):
     # ---------- Internal ----------
     def update_geometry(self, n: int) -> None:
         verts_nd, edges = generate_hypercube(n, scale=1.0)
-        # Hyperslice filter (only for n>=4)
+
+        # Hyperslice for n >= 4
         if n >= 4:
-            # keep vertices where |w - w_slice| < tol
             w = verts_nd[:, 3]
-            tol = 0.6  # tolerance; coarse for visibility
+            tol = 0.6
             mask = np.abs(w - self.wslice) <= tol
-            # map old indices -> new indices
             idx_map = -np.ones(len(verts_nd), dtype=int)
             idx_map[mask] = np.arange(mask.sum(), dtype=int)
             verts_nd = verts_nd[mask]
-            # filter edges: both endpoints must survive
-            edges_mask = []
+
+            edges_masked = []
             for a, b in edges:
                 if idx_map[a] != -1 and idx_map[b] != -1:
-                    edges_mask.append((idx_map[a], idx_map[b]))
-            if len(edges_mask) > 0:
-                edges = np.array(edges_mask, dtype=int)
-            else:
-                edges = np.zeros((0, 2), dtype=int)
+                    edges_masked.append((idx_map[a], idx_map[b]))
+            edges = np.array(edges_masked, dtype=int) if edges_masked else np.zeros((0, 2), dtype=int)
 
         self._nd_vertices = verts_nd
         self.edges = edges
-        # project to 3D
         self.vertices = self._project_vertices(verts_nd)
-        # build line segments array
         self._update_visuals()
 
     def _project_vertices(self, verts_nd: np.ndarray) -> np.ndarray:
         n = verts_nd.shape[1] if verts_nd.size else 0
         if n == 0:
             return np.zeros((0, 3))
-        # apply auto rotations in selected planes
+
         if self.auto_rotate:
-            # For visual clarity, rotate in plane (0,1) and (0, min(2,n-1))
             self._angle += 0.01
             planes = []
             if n >= 2:
@@ -177,58 +166,48 @@ class VispyViewport(QObject):
         p = apply_transform(verts_nd, transform)
 
         if self.projection == "Orthographic":
-            projected = orthographic_project_nd_to_3(p)
-        else:
-            projected = perspective_project_nd_to_3(p, camera_distance=self.camera_distance)
-
-        return projected
+            return orthographic_project_nd_to_3(p)
+        return perspective_project_nd_to_3(p, camera_distance=self.camera_distance)
 
     def _update_visuals(self) -> None:
-        # Markers: vertices
+        # Vertices
         if self.vertices.shape[0] > 0:
-            self._markers.set_data(self.vertices, size=6, edge_width=0.5, face_color=(0.2, 0.2, 0.9, 1))
+            self._markers.set_data(
+                self.vertices,
+                size=6,
+                edge_width=0.5,
+                face_color=(0.2, 0.2, 0.9, 1),
+            )
             self._markers.visible = self.show_vertices_flag
         else:
             self._markers.visible = False
             self._markers.set_data(np.zeros((0, 3)))
 
-        # Lines: edges
+        # Edges
         if self.edges.shape[0] > 0 and self.vertices.shape[0] > 0:
-            # Build segments array: (2*E, 3) with NaN separators for single draw
-            segments = []
-            for a, b in self.edges:
-                segments.append(self.vertices[a])
-                segments.append(self.vertices[b])
-                segments.append([np.nan, np.nan, np.nan])  # separator
-            arr = np.array(segments, dtype=float)
-            self._lines.set_data(arr)
+            segments = np.array([[self.vertices[a], self.vertices[b]] for a, b in self.edges])
+            self._lines.set_data(pos=segments.reshape(-1, 3), connect="segments")
             self._lines.visible = self.show_edges_flag
         else:
             self._lines.visible = False
             self._lines.set_data(np.zeros((0, 3)))
 
     def on_timer(self, event: Optional[Event] = None) -> None:
-        # update geometry if not in build sequence only when dimension <=6
         t0 = time.time()
         if self._build_frames:
             frame = self._build_frames[self._build_index]
             dim = frame["dimension"]
-            interp = frame["interp"]
-            # For build, we simply set dimension to frame's dim; interp can be used for smoother transitions
             self.dimension = dim
             self.update_geometry(dim)
             self._build_index += 1
             if self._build_index >= len(self._build_frames):
                 self._build_frames = []
-
         else:
-            # Regular continuous update (rotation, reproject)
             if self._nd_vertices.size != 0:
                 self.vertices = self._project_vertices(self._nd_vertices)
                 self._update_visuals()
 
-        t1 = time.time()
-        dt = t1 - self._last_time
+        dt = time.time() - self._last_time
         if dt > 1e-6:
             self.fps = 0.9 * self.fps + 0.1 * (1.0 / dt)
-        self._last_time = t1
+        self._last_time = time.time()
