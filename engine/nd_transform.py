@@ -33,27 +33,26 @@ def compose_rotations(n: int, plane_angles: List[Tuple[int, int, float]]) -> np.
 
 def perspective_project_nd_to_3(points: np.ndarray, camera_distance: float = 4.0, eps: float = 1e-6) -> np.ndarray:
     """
-    Simple perspective projection from R^n -> R^3.
-    Approach:
-      - Assume we project along the last axis (axis index n-1) toward a "camera" located at +camera_distance along that axis.
-      - For points, compute factor = camera_distance / (camera_distance - x_last), then multiply first three coords by factor.
-    If n < 3, pad with zeros to return shape (N,3).
+    Simple perspective projection from R^n -> R^3 (backwards-compatible).
+    - This returns 3D coordinates in camera/world space (not final 2D screen coords).
+    - camera_distance is the distance of the virtual camera along the last axis.
+    - For n >= 3 we treat the last axis (index n-1) as depth.
+    - This is intentionally simple and compatible with VisPy's camera which does final projection.
     """
     if points.size == 0:
         return points.reshape(-1, 3)
 
     n = points.shape[1]
     if n < 3:
-        # pad with zeros
+        # pad with zeros so result always has 3 columns
         pad = np.zeros((points.shape[0], 3 - n))
         return np.hstack((points, pad))
 
-    # last coordinate is at index n-1
+    # last coordinate is depth axis (index n-1)
     z = points[:, n - 1]
     denom = (camera_distance - z)
     denom = np.where(np.abs(denom) < eps, np.sign(denom) * eps, denom)
     factor = camera_distance / denom
-    # Use first three coordinates as base
     base = points[:, :3]
     projected = base * factor[:, None]
     return projected

@@ -126,7 +126,13 @@ class VispyViewport(QObject):
         # Hyperslice for n >= 4
         if n >= 4:
             w = verts_nd[:, 3]
-            tol = 0.6
+
+            # if wslice is default (0.0) show full hypercube; else apply a tighter slice tolerance
+            if np.isclose(self.wslice, 0.0):
+                tol = np.max(np.abs(w)) + 1e-6
+            else:
+                tol = 0.6
+
             mask = np.abs(w - self.wslice) <= tol
             idx_map = -np.ones(len(verts_nd), dtype=int)
             idx_map[mask] = np.arange(mask.sum(), dtype=int)
@@ -167,6 +173,8 @@ class VispyViewport(QObject):
 
         if self.projection == "Orthographic":
             return orthographic_project_nd_to_3(p)
+
+        # use backward-compatible camera_distance-based perspective (returns 3D coords)
         return perspective_project_nd_to_3(p, camera_distance=self.camera_distance)
 
     def _update_visuals(self) -> None:

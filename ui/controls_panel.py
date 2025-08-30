@@ -9,11 +9,10 @@ from PySide6.QtWidgets import (
     QComboBox,
     QCheckBox,
 )
-from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtCore import Qt
 
 
 class ControlsPanel(QWidget):
-    # minimal explicit signals; connect in main_window
     def __init__(self) -> None:
         super().__init__()
         self.dimension = 3
@@ -22,8 +21,17 @@ class ControlsPanel(QWidget):
 
         layout = QVBoxLayout(self)
 
-        # Dimension slider
-        layout.addWidget(QLabel("Dimension (1–6)"))
+        # Dimension slider + value label
+        dim_layout = QHBoxLayout()
+        dim_label = QLabel("Dimension (1–6)")
+        dim_layout.addWidget(dim_label)
+
+        self.dimension_value_label = QLabel(str(self.dimension))
+        self.dimension_value_label.setFixedWidth(20)
+        dim_layout.addWidget(self.dimension_value_label)
+
+        layout.addLayout(dim_layout)
+
         self.dimension_slider = QSlider(Qt.Horizontal)
         self.dimension_slider.setMinimum(1)
         self.dimension_slider.setMaximum(6)
@@ -31,6 +39,11 @@ class ControlsPanel(QWidget):
         self.dimension_slider.setTickInterval(1)
         self.dimension_slider.setTickPosition(QSlider.TicksBelow)
         layout.addWidget(self.dimension_slider)
+
+        # keep dimension_value_label synced with slider
+        self.dimension_slider.valueChanged.connect(
+            lambda v: self.dimension_value_label.setText(str(v))
+        )
 
         # Projection
         layout.addWidget(QLabel("Projection"))
