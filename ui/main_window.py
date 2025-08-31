@@ -49,6 +49,7 @@ class MainWindow(QWidget):
         # Wire up controls -> viewport
         self.controls.dimension_slider.valueChanged.connect(self.on_dimension_changed)
         self.controls.auto_rotate_checkbox.toggled.connect(self.on_auto_rotate_toggled)
+        self.controls.dark_mode_checkbox.toggled.connect(self.on_dark_mode_toggled)
         self.controls.projection_combo.currentTextChanged.connect(self.on_projection_changed)
         self.controls.wslice_slider.valueChanged.connect(self.on_wslice_changed)
         self.controls.build_button.clicked.connect(self.on_build_sequence)
@@ -75,6 +76,7 @@ class MainWindow(QWidget):
         self.viewport.set_dimension(self.controls.dimension)
         self.viewport.set_projection(self.controls.projection)
         self.viewport.set_auto_rotate(self.controls.auto_rotate)
+        self.viewport.set_dark_mode(self.controls.dark_mode)
 
     def on_dimension_changed(self, val: int) -> None:
         self.controls.dimension = val
@@ -85,6 +87,10 @@ class MainWindow(QWidget):
     def on_auto_rotate_toggled(self, enabled: bool) -> None:
         self.controls.auto_rotate = enabled
         self.viewport.set_auto_rotate(enabled)
+
+    def on_dark_mode_toggled(self, enabled: bool) -> None:
+        self.controls.dark_mode = enabled
+        self.viewport.set_dark_mode(enabled)
 
     def on_projection_changed(self, text: str) -> None:
         self.viewport.set_projection(text)

@@ -51,6 +51,7 @@ class VispyViewport(QObject):
         self.wslice = 0.0
         self.show_vertices_flag = True
         self.show_edges_flag = True
+        self.dark_mode = False
 
         # animation / build
         self._build_frames = []
@@ -79,6 +80,10 @@ class VispyViewport(QObject):
         self.wslice = float(np.clip(t, -2.0, 2.0))
         self.update_geometry(self.dimension)
 
+    def set_dark_mode(self, enabled: bool) -> None:
+        self.dark_mode = enabled
+        self._update_theme()
+
     def show_vertices(self, show: bool) -> None:
         self.show_vertices_flag = show
         self._markers.visible = show
@@ -103,6 +108,7 @@ class VispyViewport(QObject):
             "projection": self.projection,
             "auto_rotate": self.auto_rotate,
             "wslice": self.wslice,
+            "dark_mode": self.dark_mode,
         }
         export_config_json(cfg)
 
@@ -114,6 +120,7 @@ class VispyViewport(QObject):
         self.set_projection(cfg.get("projection", self.projection))
         self.set_auto_rotate(bool(cfg.get("auto_rotate", self.auto_rotate)))
         self.set_wslice(float(cfg.get("wslice", self.wslice)))
+        self.set_dark_mode(bool(cfg.get("dark_mode", self.dark_mode)))
 
     def play_build_sequence(self) -> None:
         self._build_frames = build_sequence_frames(self.dimension, steps_per_stage=25)
@@ -177,14 +184,27 @@ class VispyViewport(QObject):
         # use backward-compatible camera_distance-based perspective (returns 3D coords)
         return perspective_project_nd_to_3(p, camera_distance=self.camera_distance)
 
+    def _update_theme(self) -> None:
+        """Update canvas background and visual colors based on theme."""
+        if self.dark_mode:
+            self.canvas.bgcolor = "black"
+        else:
+            self.canvas.bgcolor = "white"
+        self._update_visuals()
+
     def _update_visuals(self) -> None:
         # Vertices
         if self.vertices.shape[0] > 0:
+            if self.dark_mode:
+                vertex_color = (0.9, 0.2, 0.2, 1)  # Red for dark mode
+            else:
+                vertex_color = (0.2, 0.2, 0.9, 1)  # Blue for light mode
+            
             self._markers.set_data(
                 self.vertices,
                 size=6,
                 edge_width=0.5,
-                face_color=(0.2, 0.2, 0.9, 1),
+                face_color=vertex_color,
             )
             self._markers.visible = self.show_vertices_flag
         else:
@@ -193,8 +213,13 @@ class VispyViewport(QObject):
 
         # Edges
         if self.edges.shape[0] > 0 and self.vertices.shape[0] > 0:
+            if self.dark_mode:
+                edge_color = (0.9, 0.9, 0.0, 1)  # Yellow for dark mode
+            else:
+                edge_color = (0, 0, 0, 1)  # Black for light mode
+                
             segments = np.array([[self.vertices[a], self.vertices[b]] for a, b in self.edges])
-            self._lines.set_data(pos=segments.reshape(-1, 3), connect="segments")
+            self._lines.set_data(pos=segments.reshape(-1, 3), connect="segments", color=edge_color)
             self._lines.visible = self.show_edges_flag
         else:
             self._lines.visible = False
@@ -205,11 +230,14 @@ class VispyViewport(QObject):
         if self._build_frames:
             frame = self._build_frames[self._build_index]
             dim = frame["dimension"]
-            self.dimension = dim
+            # Don't directly modify self.dimension here - let the UI handle it
+            # This prevents the dimension from being overridden when auto-rotate is toggled
             self.update_geometry(dim)
             self._build_index += 1
             if self._build_index >= len(self._build_frames):
                 self._build_frames = []
+                # Reset to the original dimension after build sequence completes
+                self.update_geometry(self.dimension)
         else:
             if self._nd_vertices.size != 0:
                 self.vertices = self._project_vertices(self._nd_vertices)

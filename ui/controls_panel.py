@@ -18,6 +18,7 @@ class ControlsPanel(QWidget):
         self.dimension = 3
         self.projection = "Perspective"
         self.auto_rotate = True
+        self.dark_mode = False
 
         layout = QVBoxLayout(self)
 
@@ -55,6 +56,11 @@ class ControlsPanel(QWidget):
         self.auto_rotate_checkbox = QCheckBox("Auto-Rotate")
         self.auto_rotate_checkbox.setChecked(self.auto_rotate)
         layout.addWidget(self.auto_rotate_checkbox)
+
+        # Dark mode toggle
+        self.dark_mode_checkbox = QCheckBox("Dark Mode")
+        self.dark_mode_checkbox.setChecked(self.dark_mode)
+        layout.addWidget(self.dark_mode_checkbox)
 
         # Build sequence button
         self.build_button = QPushButton("Play Build Sequence")
